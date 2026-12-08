@@ -48,7 +48,7 @@ st.write("Search for medical information using your preferred method.")
 # Load data
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-df = pd.read_csv(os.path.join(BASE_DIR, "data", "pages.csv"))
+df = pd.read_csv(os.path.join(BASE_DIR, "pages.csv"))
 df = df.dropna(subset=["title", "text"]).reset_index(drop=True)
 
 # Build TF-IDF index
@@ -63,7 +63,8 @@ tfidf_matrix = vectorizer.fit_transform(docs_text)
 
 # Load embeddings
 doc_embeddings = np.load(
-    os.path.join(BASE_DIR, "index", "doc_embeddings.npy")
+    os.path.join(BASE_DIR, "doc_embeddings.npy")
+)
 )
 
 model = SentenceTransformer("all-MiniLM-L6-v2")
