@@ -65,7 +65,6 @@ tfidf_matrix = vectorizer.fit_transform(docs_text)
 doc_embeddings = np.load(
     os.path.join(BASE_DIR, "doc_embeddings.npy")
 )
-)
 
 model = SentenceTransformer("all-MiniLM-L6-v2")
 
