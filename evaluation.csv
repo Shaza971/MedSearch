@@ -1,0 +1,5 @@
+query,relevant_docs,TF-IDF_P@5,Semantic_P@5,Hybrid_P@5
+diabetes symptoms,1,0.2,0.2,0.2
+high blood pressure,5,0.8,1.0,0.8
+heart attack,3,0.2,0.2,0.2
+kidney disease,1,0.2,0.2,0.2
