@@ -5,6 +5,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import nltk
+import chromadb
 
 from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
@@ -36,19 +37,94 @@ def preprocess(text):
 
 # Page settings
 st.set_page_config(
-    page_title="MedSearch",
-    page_icon="🔍",
+    page_title="MedSearch | Medical Search Engine",
+    page_icon="🩺",
     layout="wide"
 )
 
-st.title("🔍 MedSearch")
-st.subheader("Medical Information Retrieval System")
-st.write("Search for medical information using your preferred method.")
+# Medical Theme
+st.markdown("""
+<style>
+
+.stApp {
+    background-color: #f3f8fb;
+}
+
+header {
+    background-color: transparent;
+}
+
+.main-title {
+    background: linear-gradient(120deg, #087f8c, #36a6b5);
+    padding: 30px;
+    border-radius: 18px;
+    color: white;
+    text-align: center;
+    margin-bottom: 25px;
+}
+
+.main-title h1 {
+    color: white;
+    font-size: 42px;
+    margin-bottom: 8px;
+}
+
+.main-title p {
+    color: #eafcff;
+    font-size: 17px;
+}
+
+.section-title {
+    color: #087f8c;
+    font-size: 23px;
+    font-weight: bold;
+    margin-top: 20px;
+}
+
+div.stButton > button {
+    border-radius: 10px;
+    border: 1px solid #b5dce0;
+    color: #087f8c;
+    background-color: white;
+    font-weight: bold;
+}
+
+div.stButton > button:hover {
+    background-color: #e1f3f5;
+    border-color: #087f8c;
+    color: #087f8c;
+}
+
+div.stButton > button[kind="primary"] {
+    background-color: #087f8c;
+    color: white;
+}
+
+div.stButton > button[kind="primary"]:hover {
+    background-color: #066b76;
+    color: white;
+}
+
+div[data-testid="stTextInput"] input {
+    border-radius: 10px;
+    border: 1px solid #b5dce0;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+<div class="main-title">
+    <h1>🩺 MedSearch</h1>
+    <p>Your Medical Information Search Engine</p>
+    <p>Explore reliable medical information with intelligent search.</p>
+</div>
+""", unsafe_allow_html=True)
 
 # Load data
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-df = pd.read_csv(os.path.join(BASE_DIR, "pages.csv"))
+df = pd.read_csv(os.path.join(BASE_DIR, "data", "pages.csv"))
 df = df.dropna(subset=["title", "text"]).reset_index(drop=True)
 
 # Build TF-IDF index
@@ -63,10 +139,43 @@ tfidf_matrix = vectorizer.fit_transform(docs_text)
 
 # Load embeddings
 doc_embeddings = np.load(
-    os.path.join(BASE_DIR, "doc_embeddings.npy")
+    os.path.join(BASE_DIR, "index", "doc_embeddings.npy")
 )
 
 model = SentenceTransformer("all-MiniLM-L6-v2")
+
+# Create ChromaDB collection
+@st.cache_resource
+def get_chroma_collection():
+
+    client = chromadb.Client()
+
+    collection = client.get_or_create_collection(
+        name="medsearch_documents",
+        metadata={"hnsw:space": "cosine"}
+    )
+
+    if collection.count() == 0:
+
+        if len(doc_embeddings) != len(df):
+            raise ValueError("Documents and embeddings do not match.")
+
+        collection.add(
+            ids=[str(i) for i in range(len(df))],
+            embeddings=doc_embeddings.astype(float).tolist(),
+            metadatas=[
+                {
+                    "title": str(df.loc[i, "title"]),
+                    "url": str(df.loc[i, "url"])
+                }
+                for i in range(len(df))
+            ]
+        )
+
+    return collection
+
+
+collection = get_chroma_collection()
 
 # Search functions
 def tfidf_search(query, k=5):
@@ -75,25 +184,28 @@ def tfidf_search(query, k=5):
     order = scores.argsort()[::-1][:k]
     return [(int(i), float(scores[i])) for i in order]
 
-def semantic_search(query, k=5):
+def semantic_search(query, k=10):
+
     query_emb = model.encode(
         [query],
         normalize_embeddings=True
     )[0]
 
-    scores = doc_embeddings @ query_emb
-    order = scores.argsort()[::-1][:k]
+    results = collection.query(
+        query_embeddings=[query_emb.tolist()],
+        n_results=min(k, collection.count())
+    )
 
-    return [(int(i), float(scores[i])) for i in order]
+    output = []
 
-def scale(scores):
-    minimum = scores.min()
-    maximum = scores.max()
+    for doc_id, distance in zip(
+        results["ids"][0],
+        results["distances"][0]
+    ):
+        score = 1 - distance
+        output.append((int(doc_id), float(score)))
 
-    if maximum == minimum:
-        return np.zeros_like(scores)
-
-    return (scores - minimum) / (maximum - minimum)
+    return output
 
 def hybrid_search(query, k=5, alpha=0.5):
     query_vec = vectorizer.transform([query])
@@ -163,13 +275,88 @@ if st.button("Search", type="primary"):
             else:
                 results = hybrid_search(query)
 
-            st.subheader("Search Results")
+            # Page settings
+st.set_page_config(
+    page_title="MedSearch | Medical Search Engine",
+    page_icon="🩺",
+    layout="wide"
+)
 
-            for doc_id, score in results:
-                st.markdown("---")
-                st.markdown("### " + str(df.iloc[doc_id]["title"]))
-                st.write(str(df.iloc[doc_id]["text"])[:300] + "...")
-                st.write("Score:", round(score, 3))
-                st.markdown(
-                    "[Read More](" + str(df.iloc[doc_id]["url"]) + ")"
-                )
+# Medical Theme
+st.markdown("""
+<style>
+
+.stApp {
+    background-color: #f3f8fb;
+}
+
+header {
+    background-color: transparent;
+}
+
+.main-title {
+    background: linear-gradient(120deg, #087f8c, #36a6b5);
+    padding: 30px;
+    border-radius: 18px;
+    color: white;
+    text-align: center;
+    margin-bottom: 25px;
+}
+
+.main-title h1 {
+    color: white;
+    font-size: 42px;
+    margin-bottom: 8px;
+}
+
+.main-title p {
+    color: #eafcff;
+    font-size: 17px;
+}
+
+.section-title {
+    color: #087f8c;
+    font-size: 23px;
+    font-weight: bold;
+    margin-top: 20px;
+}
+
+div.stButton > button {
+    border-radius: 10px;
+    border: 1px solid #b5dce0;
+    color: #087f8c;
+    background-color: white;
+    font-weight: bold;
+}
+
+div.stButton > button:hover {
+    background-color: #e1f3f5;
+    border-color: #087f8c;
+    color: #087f8c;
+}
+
+div.stButton > button[kind="primary"] {
+    background-color: #087f8c;
+    color: white;
+}
+
+div.stButton > button[kind="primary"]:hover {
+    background-color: #066b76;
+    color: white;
+}
+
+div[data-testid="stTextInput"] input {
+    border-radius: 10px;
+    border: 1px solid #b5dce0;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+<div class="main-title">
+    <h1>🩺 MedSearch</h1>
+    <p>Your Medical Information Search Engine</p>
+    <p>Explore reliable medical information with intelligent search.</p>
+</div>
+""", unsafe_allow_html=True)
